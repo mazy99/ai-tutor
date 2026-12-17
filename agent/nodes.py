@@ -1,0 +1,160 @@
+"""
+Модуль функционирования узлов LLM агента
+"""
+import json
+
+from agent.state import AgentState, Criterion
+from agent.progress import update_criteria, calculate_progress_update
+from agent.prompts import INTENT_CLASSIFICATION_PROMPT, SOLUTION_ANALYSIS_PROMPT, TASK_ANALYSIS_PROMPT
+
+from models.llm import LLMClient
+from models.schemas import IntentResponse, SolutionAnalysisResponse, TaskAnalysisResponse
+
+llm = LLMClient()
+
+
+def classify_intent(state: AgentState) -> dict:
+
+    """
+    Функция определения намерения студента на основании текущего сообщения 
+    """
+
+    context = build_context(state, history_limit=2)
+    response = llm.generate_structured(
+        system_prompt=INTENT_CLASSIFICATION_PROMPT,
+        user_message=context,
+        schema= IntentResponse,
+    )
+
+
+    return {
+        "intent": response.intent,
+        "intent_confidence": response.confidence,
+        "intent_reason": response.reason
+    }
+
+def analyze_solution(state: AgentState) -> dict:
+    """
+    Выполняет анализ предложенного студентом решения
+    """
+
+    context =  {
+        "task_description": state["task_description"],
+        "task_requirements": state["task_requirements"],
+        "task_constraints": state["task_constraints"],
+
+        "evaluation_criteria": state["evaluation_criteria"],
+
+        "current_solution": state["current_solution"],
+
+        "conversation_history": state["messages"][-4:],
+
+        "student_message": state["student_message"]
+    }
+    
+    response = llm.generate_structured(
+            system_prompt=SOLUTION_ANALYSIS_PROMPT,
+            user_message=json.dumps(
+                context,
+                ensure_ascii=False,
+                indent=2
+            ),
+            schema=SolutionAnalysisResponse,
+        )
+
+    updated_criteria = update_criteria(
+        state["evaluation_criteria"],
+        response.criteria_assessment
+    )
+
+    progress_update = calculate_progress_update(
+        updated_criteria
+    )
+
+
+    return {
+        "step_status": response.step_status,
+
+        "current_solution": response.current_solution,
+
+        "solution_confidence": response.confidence,
+
+        "correct_aspects": response.correct_aspects,
+        "errors": response.errors,
+        "missing_aspects": response.missing_aspects,
+        "knowledge_gaps": response.knowledge_gaps,
+
+        "evaluation_criteria": updated_criteria,
+
+        "attempts": state["attempts"] + 1,
+
+        **progress_update
+    }
+
+def build_context(state: AgentState, history_limit: int =4) -> str:
+
+    """
+    Функия создающая контекст общения с ИИ агентом
+    """
+
+    context = {
+        "task_description": state["task_description"],
+
+        "conversation_history": (
+            state["messages"][-history_limit:]
+            if history_limit > 0 else []
+        ),
+
+        "current_student_message": state["student_message"]
+    }
+
+    return json.dumps(
+        context,
+        ensure_ascii=False,
+        indent=2
+    )
+
+
+def analyze_task(state: AgentState) -> dict:
+
+    """
+    Функция выполняет анализ исходного учебного задания
+    """
+
+    response = llm.generate_structured(
+                system_prompt=TASK_ANALYSIS_PROMPT,
+                user_message=state["task_description"],
+                schema=TaskAnalysisResponse,
+            )
+
+    criteria: list[Criterion] = []
+
+    for index, description in enumerate(response.evaluation_criteria, start=1):
+
+        criterion: Criterion = {
+            "id": f"C{index}",
+            "description": description,
+            "status": "pending",
+            "evidence": None
+        }
+
+        criteria.append(criterion)
+
+    return {
+        "task_goal": response.goal,
+        "task_requirements": response.requirements,
+        "task_constraints": response.constraints,
+        "evaluation_criteria": criteria,
+        "required_knowledge": response.required_knowledge,
+        "test_cases": response.test_cases,
+        "recommendations": response.recommendations,
+
+        "completed_criteria": [],
+
+        "remaining_criteria": [
+            criterion["id"] for criterion in criteria
+        ],
+
+        "progress": 0.0
+    }
+

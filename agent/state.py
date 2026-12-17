@@ -1,0 +1,164 @@
+"""
+В данном файле описывается структура состояния ИИ-агента.
+Состояние используется для хранения и передачи информации
+между узлами графа в процессе взаимодействия со студентом.
+"""
+
+from typing import TypedDict, Literal
+
+
+# Намерение студента
+Intent = Literal[
+    "theory",
+    "solution_attempt",
+    "hint_request",
+    "direct_answer",
+    "clarification",
+    "other"
+]
+
+
+# Статус решения или отдельного шага
+SolutionStatus = Literal[
+    "correct",
+    "partially_correct",
+    "incorrect",
+    "insufficient_data"
+]
+
+
+# Статус выполнения отдельного критерия
+CriterionStatus = Literal[
+    "pending",       # Выполнение ещё не подтверждено
+    "in_progress",   # Критерий выполнен частично
+    "completed",     # Критерий выполнен
+    "incorrect"      # Обнаружена ошибка
+]
+
+
+class Criterion(TypedDict):
+    """
+    Структура отдельного критерия выполнения
+    учебного задания.
+    """
+
+    id: str
+    description: str
+    status: CriterionStatus
+    evidence: str | None
+
+
+class AgentState(TypedDict):
+    """
+    Структура состояния учебной сессии ИИ-агента.
+    """
+
+    # Идентификация студента и задания
+    student_id: str
+    task_id: str
+    task_description: str
+
+    # История взаимодействия
+    messages: list[dict]
+    student_message: str
+    agent_response: str
+
+    # Классификация намерения студента
+    intent: Intent | None
+    intent_confidence: float | None
+    intent_reason: str | None
+
+    # Анализ исходного задания
+    task_goal: str
+    task_requirements: list[str]
+    task_constraints: list[str]
+    required_knowledge: list[str]
+    test_cases: list[str]
+    recommendations: list[str]
+
+    # Критерии выполнения задания
+    evaluation_criteria: list[Criterion]
+    completed_criteria: list[str]
+    remaining_criteria: list[str]
+
+    # Анализ решения студента
+    current_solution: str
+    step_status: SolutionStatus | None
+    solution_status: SolutionStatus | None
+    solution_confidence: float | None
+
+    # Результаты анализа
+    correct_aspects: list[str]
+    errors: list[str]
+    missing_aspects: list[str]
+    knowledge_gaps: list[str]
+
+    # Процесс обучения
+    attempts: int
+    progress: float
+    hint_level: int
+    hint_history: list[str]
+
+    # Проверка понимания материала
+    understanding_confirmed: bool
+
+
+def create_initial_state(
+    student_id: str,
+    task_id: str,
+    task_description: str
+) -> AgentState:
+    """
+    Создаёт начальное состояние учебной сессии.
+    """
+
+    return {
+        # Идентификация студента и задания
+        "student_id": student_id,
+        "task_id": task_id,
+        "task_description": task_description,
+
+        # История взаимодействия
+        "messages": [],
+        "student_message": "",
+        "agent_response": "",
+
+        # Классификация намерения
+        "intent": None,
+        "intent_confidence": None,
+        "intent_reason": None,
+
+        # Анализ исходного задания
+        "task_goal": "",
+        "task_requirements": [],
+        "task_constraints": [],
+        "required_knowledge": [],
+        "test_cases": [],
+        "recommendations": [],
+
+        # Критерии выполнения
+        "evaluation_criteria": [],
+        "completed_criteria": [],
+        "remaining_criteria": [],
+
+        # Анализ решения
+        "current_solution": "",
+        "step_status": None,
+        "solution_status": None,
+        "solution_confidence": None,
+
+        # Результаты анализа
+        "correct_aspects": [],
+        "errors": [],
+        "missing_aspects": [],
+        "knowledge_gaps": [],
+
+        # Процесс обучения
+        "attempts": 0,
+        "progress": 0.0,
+        "hint_level": 0,
+        "hint_history": [],
+
+        # Проверка понимания
+        "understanding_confirmed": False
+    }
