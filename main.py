@@ -1,8 +1,9 @@
 from agent.state import AgentState, create_initial_state
-from agent.nodes import classify_intent, analyze_solution, analyze_task
+from agent.nodes import classify_intent, analyze_solution, analyze_task, generate_feedback
 from agent.router import route_intent
 from agent.progress import calculate_progress_update
 
+from openai import APIError
 
 def print_progress(state: AgentState) -> None:
     """
@@ -84,6 +85,7 @@ def main():
         print(f"- {recommendation}")
 
     # Основной цикл взаимодействия
+       # Основной цикл взаимодействия
     while True:
 
         user_input = input("\nСтудент: ").strip()
@@ -94,60 +96,122 @@ def main():
         if not user_input:
             continue
 
+        # Обновление текущего сообщения
         state["student_message"] = user_input
+        state["agent_response"] = ""
 
-        # Классификация намерения
-        state.update(classify_intent(state))
+        try:
 
-        # Определение следующего узла
-        next_node = route_intent(state)
+            # Классификация намерения
+            state.update(classify_intent(state))
 
-        # Анализ решения студента
-        if next_node == "analyze_solution":
+            # Определение следующего узла
+            next_node = route_intent(state)
 
-            previous_progress = state["progress"]
+            print(f"\nНамерение: {state['intent']}")
+            print(f"Следующий узел: {next_node}")
 
-            try:
+            # Анализ решения студента
+            if next_node == "analyze_solution":
+
+                previous_progress = state["progress"]
+
                 state.update(analyze_solution(state))
 
-            except ValueError as error:
-                print(f"Ошибка проверки результата: {error}")
-                print("Состояние решения не изменено.")
-                continue
+                print("\nАнализ решения:")
 
-            print("\nАнализ решения:")
+                print(
+                    "Статус текущего шага:",
+                    state["step_status"]
+                )
 
-            print(
-                "Статус текущего шага:",
-                state["step_status"]
-            )
+                print(
+                    "Общий статус решения:",
+                    state["solution_status"]
+                )
 
-            print(
-                "Общий статус решения:",
-                state["solution_status"]
-            )
+                print(
+                    "Уверенность анализа:",
+                    state["solution_confidence"]
+                )
 
-            print(
-                "Уверенность анализа:",
-                state["solution_confidence"]
-            )
+                print("\nАктуальное решение:")
+                print(state["current_solution"])
 
-            print("\nАктуальное решение:")
-            print(state["current_solution"])
+                print(
+                    "\nВерные аспекты:",
+                    state["correct_aspects"]
+                )
 
-            print("\nВерные аспекты:", state["correct_aspects"])
-            print("Ошибки:", state["errors"])
-            print("Недостающие элементы:", state["missing_aspects"])
-            print("Пробелы в знаниях:", state["knowledge_gaps"])
-            print("Количество попыток:", state["attempts"])
+                print("Ошибки:", state["errors"])
 
-            print_progress(state)
+                print(
+                    "Недостающие элементы:",
+                    state["missing_aspects"]
+                )
 
-            progress_delta = state["progress"] - previous_progress
+                print(
+                    "Пробелы в знаниях:",
+                    state["knowledge_gaps"]
+                )
 
-            print(
-                f"Изменение прогресса: {progress_delta:+.2f} п.п."
-            )
+                print(
+                    "Количество попыток:",
+                    state["attempts"]
+                )
+
+                print_progress(state)
+
+                progress_delta = (
+                    state["progress"] - previous_progress
+                )
+
+                print(
+                    f"Изменение прогресса: "
+                    f"{progress_delta:+.2f} п.п."
+                )
+
+                # Генерация обратной связи
+                state.update(generate_feedback(state))
+
+            else:
+
+                print(
+                    f"[DEBUG] Узел {next_node} "
+                    "пока не реализован"
+                )
+
+        except ValueError as error:
+
+            print(f"[ERROR] Ошибка обработки данных: {error}")
+
+        except APIError as error:
+
+            print(f"[ERROR] Ошибка API: {error}")
+
+        # Сохранение сообщения студента
+        state["messages"].append({
+            "role": "user",
+            "content": user_input
+        })
+
+        # Сохранение ответа наставника
+        if state["agent_response"]:
+
+            state["messages"].append({
+                "role": "assistant",
+                "content": state["agent_response"]
+            })
+
+            print("\nНаставник:")
+            print(state["agent_response"])
+
+        print(
+            f"\nКоличество сообщений в истории: "
+            f"{len(state['messages'])}"
+        )
+
+
 
 if __name__ == "__main__":
     main()

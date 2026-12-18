@@ -5,7 +5,7 @@ import json
 
 from agent.state import AgentState, Criterion
 from agent.progress import update_criteria, calculate_progress_update
-from agent.prompts import INTENT_CLASSIFICATION_PROMPT, SOLUTION_ANALYSIS_PROMPT, TASK_ANALYSIS_PROMPT
+from agent.prompts import INTENT_CLASSIFICATION_PROMPT, SOLUTION_ANALYSIS_PROMPT, TASK_ANALYSIS_PROMPT, FEEDBACK_GENERATION_PROMPT
 
 from models.llm import LLMClient
 from models.schemas import IntentResponse, SolutionAnalysisResponse, TaskAnalysisResponse
@@ -122,10 +122,12 @@ def analyze_task(state: AgentState) -> dict:
     """
 
     response = llm.generate_structured(
-                system_prompt=TASK_ANALYSIS_PROMPT,
-                user_message=state["task_description"],
-                schema=TaskAnalysisResponse,
-            )
+        system_prompt=TASK_ANALYSIS_PROMPT,
+        user_message=state["task_description"],
+        schema=TaskAnalysisResponse,
+        use_cache=True,
+        cache_namespace="task"
+    )
 
     criteria: list[Criterion] = []
 
@@ -157,4 +159,61 @@ def analyze_task(state: AgentState) -> dict:
 
         "progress": 0.0
     }
+
+def generate_feedback(state: AgentState) -> dict:
+
+    """
+    Функция формирует обратнуб звязь на основе ответа студента
+    """
+
+    context = {
+         "task_description": state["task_description"],
+
+        "task_goal": state["task_goal"],
+
+        "task_constraints": state["task_constraints"],
+
+        "student_message": state["student_message"],
+
+        "current_solution": state["current_solution"],
+
+        "step_status": state["step_status"],
+
+        "solution_status": state["solution_status"],
+
+        "correct_aspects": state["correct_aspects"],
+
+        "errors": state["errors"],
+
+        "missing_aspects": state["missing_aspects"],
+
+        "knowledge_gaps": state["knowledge_gaps"],
+
+        "evaluation_criteria": state["evaluation_criteria"],
+
+        "progress": state["progress"],
+
+        "attempts": state["attempts"],
+
+        "hint_level": state["hint_level"],
+
+        "hint_history": state["hint_history"],
+
+        "conversation_history": state["messages"][-6:]
+    }
+
+    response = llm.generate(
+        system_prompt=FEEDBACK_GENERATION_PROMPT,
+        user_message=json.dumps(
+            context,
+            ensure_ascii=False,
+            indent=2
+        )
+    )
+
+    return {
+        "agent_response": response
+    }
+
+
 
