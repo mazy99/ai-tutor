@@ -5,7 +5,7 @@ import json
 
 from agent.state import AgentState, Criterion
 from agent.progress import update_criteria, calculate_progress_update
-from agent.prompts import INTENT_CLASSIFICATION_PROMPT, SOLUTION_ANALYSIS_PROMPT, TASK_ANALYSIS_PROMPT, FEEDBACK_GENERATION_PROMPT
+from agent.prompts import INTENT_CLASSIFICATION_PROMPT, SOLUTION_ANALYSIS_PROMPT, TASK_ANALYSIS_PROMPT, FEEDBACK_GENERATION_PROMPT, TEACHING_STRATEGY_PROMPTS
 
 from models.llm import LLMClient
 from models.schemas import IntentResponse, SolutionAnalysisResponse, TaskAnalysisResponse
@@ -161,59 +161,78 @@ def analyze_task(state: AgentState) -> dict:
     }
 
 def generate_feedback(state: AgentState) -> dict:
-
     """
-    Функция формирует обратнуб звязь на основе ответа студента
+    Формирует педагогическую обратную связь
+    в соответствии с выбранной стратегией.
     """
 
+    strategy = state["teaching_strategy"]
+
+    if strategy is None:
+        raise ValueError(
+            "Педагогическая стратегия не определена"
+        )
+
+    # Получение выбранной инструкции
+    strategy_prompt = TEACHING_STRATEGY_PROMPTS[strategy]
+
+    # Динамическое формирование системного промпта
+    system_prompt = (
+        f"{FEEDBACK_GENERATION_PROMPT}\n\n"
+        f"ВЫБРАННАЯ СТРАТЕГИЯ:\n"
+        f"{strategy_prompt}"
+    )
+
+    # Формирование контекста
     context = {
-         "task_description": state["task_description"],
-
-        "task_goal": state["task_goal"],
-
+        "task_description": state["task_description"],
         "task_constraints": state["task_constraints"],
 
         "student_message": state["student_message"],
-
         "current_solution": state["current_solution"],
 
         "step_status": state["step_status"],
-
         "solution_status": state["solution_status"],
 
         "correct_aspects": state["correct_aspects"],
-
         "errors": state["errors"],
-
         "missing_aspects": state["missing_aspects"],
-
         "knowledge_gaps": state["knowledge_gaps"],
 
-        "evaluation_criteria": state["evaluation_criteria"],
-
         "progress": state["progress"],
-
-        "attempts": state["attempts"],
+        "progress_delta": state["progress_delta"],
 
         "hint_level": state["hint_level"],
-
-        "hint_history": state["hint_history"],
+        "hint_history": state["hint_history"][-5:],
 
         "conversation_history": state["messages"][-6:]
     }
 
+    # Генерация ответа
     response = llm.generate(
-        system_prompt=FEEDBACK_GENERATION_PROMPT,
+        system_prompt=system_prompt,
         user_message=json.dumps(
             context,
-            ensure_ascii=False,
-            indent=2
+            ensure_ascii=False
         )
     )
 
-    return {
+    result = {
         "agent_response": response
     }
 
+    # Сохранение предоставленных подсказок
+    if strategy in (
+        "socratic_question",
+        "counterexample",
+        "theory_reminder",
+        "analogous_example",
+        "guided_step"
+    ):
 
+        result["hint_history"] = [
+            *state["hint_history"],
+            response
+        ]
 
+    return result

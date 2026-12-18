@@ -3,8 +3,9 @@
 а так же выполняется валидация полученных данных
 """
 
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from pydantic import BaseModel, Field, ConfigDict, model_validator, model_validator
 from agent.state import Intent, SolutionStatus, CriterionStatus
+from typing import Self
 
 class IntentResponse(BaseModel):
 
@@ -74,6 +75,7 @@ class SolutionAnalysisResponse(BaseModel):
     )
 
     criteria_assessment: list[CriterionAssessment] = Field(
+        min_length=1,
         description="Оценка каждого критерия задания"
     )
 
@@ -82,6 +84,32 @@ class SolutionAnalysisResponse(BaseModel):
         le=1.0,
         description="Уверенность модели в оценке решения"
     )
+
+    @model_validator(mode="after")
+    def validate_consistency(self) -> Self:
+        """
+        Проверяет логическую согласованность
+        результатов анализа решения.
+        """
+
+        has_incorrect_criteria = any(
+            criterion.status == "incorrect"
+            for criterion in self.criteria_assessment
+        )
+
+        if has_incorrect_criteria and not self.errors:
+            raise ValueError(
+                "Обнаружены критерии со статусом incorrect, "
+                "однако список ошибок пуст."
+            )
+
+        if self.step_status == "incorrect" and not self.errors:
+            raise ValueError(
+                "При некорректном шаге необходимо "
+                "указать обнаруженные ошибки."
+            )
+
+        return self
 
     @model_validator(mode="after")
     def validate_solution(self):

@@ -35,6 +35,17 @@ CriterionStatus = Literal[
     "incorrect"      # Обнаружена ошибка
 ]
 
+# Педагогическая стратегия взаимодействия
+TeachingStrategy = Literal[
+    "encourage",
+    "socratic_question",
+    "counterexample",
+    "theory_reminder",
+    "analogous_example",
+    "guided_step",
+    "clarification",
+    "knowledge_check"
+]
 
 class Criterion(TypedDict):
     """
@@ -102,6 +113,15 @@ class AgentState(TypedDict):
     # Проверка понимания материала
     understanding_confirmed: bool
 
+    # Педагогическое управление
+    teaching_strategy: TeachingStrategy | None
+
+    previous_progress: float
+    progress_delta: float
+
+    consecutive_errors: int
+    consecutive_no_progress: int
+
 
 def create_initial_state(
     student_id: str,
@@ -160,5 +180,14 @@ def create_initial_state(
         "hint_history": [],
 
         # Проверка понимания
-        "understanding_confirmed": False
+        "understanding_confirmed": False,
+
+        # Педагогическое управление
+        "teaching_strategy": None,
+
+        "previous_progress": 0.0,
+        "progress_delta": 0.0,
+
+        "consecutive_errors": 0,
+        "consecutive_no_progress": 0,
     }

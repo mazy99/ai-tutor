@@ -2,6 +2,7 @@ from agent.state import AgentState, create_initial_state
 from agent.nodes import classify_intent, analyze_solution, analyze_task, generate_feedback
 from agent.router import route_intent
 from agent.progress import calculate_progress_update
+from agent.pedagogy import determine_pedagogy
 
 from openai import APIError
 
@@ -114,9 +115,11 @@ def main():
             # Анализ решения студента
             if next_node == "analyze_solution":
 
-                previous_progress = state["progress"]
-
+            # Анализ решения студента
                 state.update(analyze_solution(state))
+
+                # Определение педагогической стратегии
+                state.update(determine_pedagogy(state))
 
                 print("\nАнализ решения:")
 
@@ -130,55 +133,43 @@ def main():
                     state["solution_status"]
                 )
 
-                print(
-                    "Уверенность анализа:",
-                    state["solution_confidence"]
-                )
-
-                print("\nАктуальное решение:")
-                print(state["current_solution"])
-
-                print(
-                    "\nВерные аспекты:",
-                    state["correct_aspects"]
-                )
-
                 print("Ошибки:", state["errors"])
-
-                print(
-                    "Недостающие элементы:",
-                    state["missing_aspects"]
-                )
-
-                print(
-                    "Пробелы в знаниях:",
-                    state["knowledge_gaps"]
-                )
-
-                print(
-                    "Количество попыток:",
-                    state["attempts"]
-                )
 
                 print_progress(state)
 
-                progress_delta = (
-                    state["progress"] - previous_progress
+                print("\nПедагогические показатели:")
+
+                print(
+                    "Изменение прогресса:",
+                    state["progress_delta"]
                 )
 
                 print(
-                    f"Изменение прогресса: "
-                    f"{progress_delta:+.2f} п.п."
+                    "Последовательных ошибок:",
+                    state["consecutive_errors"]
                 )
 
-                # Генерация обратной связи
+                print(
+                    "Попыток без прогресса:",
+                    state["consecutive_no_progress"]
+                )
+
+                print(
+                    "Уровень помощи:",
+                    state["hint_level"]
+                )
+
+                print(
+                    "Стратегия:",
+                    state["teaching_strategy"]
+                )
+
+                # Формирование ответа наставника
                 state.update(generate_feedback(state))
 
-            else:
-
                 print(
-                    f"[DEBUG] Узел {next_node} "
-                    "пока не реализован"
+                    "Предоставлено подсказок:",
+                    len(state["hint_history"])
                 )
 
         except ValueError as error:

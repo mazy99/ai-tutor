@@ -32,56 +32,66 @@ class LLMClient:
 
     def __init__(self):
 
-        self.model = os.environ["LLM_MODEL"]
-        self.base_url = os.environ["LLM_BASE_URL"]
-        self.api_key = os.environ["LLM_API_KEY"]
+        self.provider = os.getenv("LLM_PROVIDER", "openrouter").strip().lower()
 
         self.temperature = float( os.getenv("LLM_TEMPERATURE", "0.1"))
         self.reasoning = os.getenv( "LLM_REASONING", "false" ).lower() == "true"
 
+        self.folder_id = None
+
+        if self.provider == "yandex":
+            self.api_key = os.environ["YANDEX_API_KEY"]
+            self.base_url = os.environ["YANDEX_BASE_URL"]
+            self.folder_id = os.environ["YANDEX_FOLDER_ID"]
+
+            model_name = os.environ["YANDEX_MODEL"]
+
+            self.model = (
+                f"gpt://{self.folder_id}/{model_name}"
+            )
+
+        elif self.provider == "openrouter":
+
+            self.api_key = os.environ["OPENROUTER_API_KEY"]
+            self.base_url = os.environ["OPENROUTER_BASE_URL"]
+            self.model = os.environ["OPENROUTER_MODEL"]
+
+        else:
+            raise ValueError(
+                f"Неизвестный провайдер: {self.provider}"
+            )
+
         self.client = OpenAI(
             api_key=self.api_key,
             base_url=self.base_url,
+            project=self.folder_id,
             timeout=60.0,
             max_retries=0
         )
-
         self.cache = CacheManager()
 
-    def generate( self, system_prompt: str, user_message: str ) -> str:
+    def generate( self, system_prompt: str, user_message: str) -> str:
         """
-        Метод выполняет обычную текстовую генерацию.
+        Метод для обычной текстовой генерации.
         """
 
-        response = self.client.chat.completions.create(
-            model=self.model,
-            temperature=self.temperature,
-            extra_body={
-                "reasoning": {
-                    "enabled": self.reasoning
-                },
-                "provider": {
-                    "sort": "latency"
-                }
+        messages = [
+            {
+                "role": "system",
+                "content": system_prompt
             },
-            messages=[
-                {
-                    "role": "system",
-                    "content": system_prompt
-                },
-                {
-                    "role": "user",
-                    "content": user_message
-                }
-            ]
-        )
+            {
+                "role": "user",
+                "content": user_message
+            }
+        ]
 
-        content = response.choices[0].message.content
+        content = self._request(messages)
 
-        if not content or not content.strip():
+        if not content.strip():
             raise ValueError("Получен пустой ответ от LLM")
 
-        return content
+        return content.strip()
 
     def generate_structured( self, system_prompt: str, user_message: str, schema: type[T], max_attempts: int = 3, use_cache: bool = False, cache_namespace: str = "default" ) -> T:
         """
@@ -146,28 +156,13 @@ class LLMClient:
                     f"{attempt + 1}/{max_attempts}"
                 )
 
-                response = self.client.chat.completions.create(
-                    model=self.model,
-                    temperature=self.temperature,
-                    extra_body={
-                        "reasoning": {
-                            "enabled": self.reasoning
-                        },
-                        "provider": {
-                            "sort": "latency"
-                        }
-                    },
-                    messages=messages,
-                    response_format={
-                        "type": "json_schema",
-                        "json_schema": {
-                            "name": schema.__name__,
-                            "strict": True,
-                            "schema": json_schema
-                        }
-                    }
-                )
+                print("[LLM] Провайдер:", self.provider)
+                print("[LLM] Схема:", schema.__name__)
 
+                content = self._request(
+                    messages=messages,
+                    schema=schema
+                )
             except RateLimitError as error:
 
                 print("[LLM] Превышен лимит запросов")
@@ -204,23 +199,7 @@ class LLMClient:
 
                 raise
 
-            # Проверка наличия ответа
-            if not response.choices:
 
-                if attempt == max_attempts - 1:
-                    raise ValueError("Отсутствуют варианты ответа")
-
-                continue
-
-            choice = response.choices[0]
-
-            # Отладочная информация
-            print("[LLM] Модель:", response.model)
-            print("[LLM] Схема:", schema.__name__)
-            print("[LLM] Причина завершения:", choice.finish_reason)
-            print("[LLM] Использование токенов:", response.usage)
-
-            content = choice.message.content
 
             # Проверка пустого ответа
             if not content or not content.strip():
@@ -280,6 +259,101 @@ class LLMClient:
             "Не удалось получить корректный ответ"
         )
 
+    def _request( self, messages: list[dict], schema: type[BaseModel] | None = None ) -> str:
+        """
+        Метод выполняет запрос к выбранному провайдеру.
+        Возвращает текст ответа модели.
+        """
+
+        # Yandex AI Studio
+        if self.provider == "yandex":
+
+            params = {
+                "model": self.model,
+                "temperature": self.temperature,
+                "instructions": messages[0]["content"],
+                "input": messages[1:],
+                "max_output_tokens": 32768,
+                "store": False,
+                "truncation": "disabled"
+            }
+
+            if schema is not None:
+
+                params["text"] = {
+                    "format": {
+                        "type": "json_schema",
+                        "name": schema.__name__,
+                        "schema": schema.model_json_schema(),
+                        "strict": True
+                    }
+                }
+
+            response = self.client.responses.create(**params)
+
+            print("[LLM] Статус:", response.status)
+            print("[LLM] Токены:", response.usage)
+
+            if response.status != "completed":
+                raise ValueError(
+                    f"Генерация не завершена: {response.status}"
+                )
+
+            return response.output_text or ""
+
+        # OpenRouter
+        elif self.provider == "openrouter":
+
+            params = {
+                "model": self.model,
+                "temperature": self.temperature,
+                "messages": messages,
+                "extra_body": self._get_extra_body()
+            }
+
+            if schema is not None:
+
+                params["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": schema.__name__,
+                        "strict": True,
+                        "schema": schema.model_json_schema()
+                    }
+                }
+
+            response = self.client.chat.completions.create(**params)
+
+            print("[LLM] Токены:", response.usage)
+
+            if not response.choices:
+                return ""
+
+            return response.choices[0].message.content or ""
+
+        raise ValueError(
+            f"Неизвестный провайдер: {self.provider}"
+        )
+
+    def _get_extra_body(self) -> dict:
+        """
+        Формирует дополнительные параметры API
+        в зависимости от выбранного провайдера.
+        """
+
+        if self.provider == "openrouter":
+
+            return {
+                "reasoning": {
+                    "enabled": self.reasoning
+                },
+                "provider": {
+                    "sort": "latency"
+                }
+            }
+
+        return {}
+    
     def close(self) -> None:
         """
         Закрывает подключения к Redis и API.
