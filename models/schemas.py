@@ -4,7 +4,12 @@
 """
 
 from pydantic import BaseModel, Field, ConfigDict, model_validator, model_validator
-from agent.state import Intent, SolutionStatus, CriterionStatus
+from agent.state import (
+    Intent,
+    SolutionStatus,
+    CriterionStatus,
+    UnderstandingStatus
+)
 from typing import Self
 
 class IntentResponse(BaseModel):
@@ -185,3 +190,103 @@ class TaskAnalysisResponse(BaseModel):
             "Необязательные рекомендации по улучшению решения"
         )
     )
+
+class KnowledgeCheckResponse(BaseModel):
+    """
+    Структура проверочного вопроса,
+    сформированного языковой моделью.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(
+        min_length=1,
+        description=(
+            "Проверочный вопрос, направленный "
+            "на выявление понимания решения студентом"
+        )
+    )
+
+    expected_answer: str = Field(
+        min_length=1,
+        description=(
+            "Эталонное объяснение с основными смысловыми "
+            "элементами правильного ответа. "
+            "Используется только для внутренней оценки."
+        )
+    )
+
+class UnderstandingEvaluationResponse(BaseModel):
+    """
+    Структура оценки понимания студентом
+    принципов выполнения задания.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: UnderstandingStatus = Field(
+        description="Статус понимания материала студентом"
+    )
+
+    confidence: float = Field(
+        ge=0.0,
+        le=1.0,
+        description="Уверенность модели в оценке понимания"
+    )
+
+    correct_aspects: list[str] = Field(
+        description="Правильно объяснённые аспекты"
+    )
+
+    knowledge_gaps: list[str] = Field(
+        description="Выявленные пробелы в понимании"
+    )
+
+    feedback: str = Field(
+        min_length=1,
+        description=(
+            "Краткая педагогическая обратная связь "
+            "для студента без раскрытия эталонного ответа"
+        )
+    )
+
+    follow_up_question: str | None = Field(
+        description=(
+            "Дополнительный вопрос для уточнения понимания. "
+            "Если понимание подтверждено, вернуть null."
+        )
+    )
+
+    @model_validator(mode="after")
+    def validate_understanding(self) -> Self:
+        """
+        Проверяет согласованность оценки понимания.
+        """
+
+        if self.status == "confirmed":
+
+            if self.follow_up_question is not None:
+
+                raise ValueError(
+                    "При подтверждённом понимании "
+                    "дополнительный вопрос не требуется."
+                )
+
+            if self.knowledge_gaps:
+
+                raise ValueError(
+                    "При подтверждённом понимании "
+                    "не должно быть пробелов по проверяемому вопросу."
+                )
+
+        elif not (
+            self.follow_up_question
+            and self.follow_up_question.strip()
+        ):
+
+            raise ValueError(
+                "Если понимание не подтверждено, "
+                "необходимо сформировать дополнительный вопрос."
+            )
+
+        return self

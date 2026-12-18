@@ -195,3 +195,20 @@ def determine_pedagogy( state: AgentState) -> dict:
         "hint_level": hint_level,
         "teaching_strategy": strategy
     }
+
+
+def determine_hint_strategy( hint_level: int) -> TeachingStrategy:
+    """
+    Функция определяет стратегию предоставления подсказки
+    в зависимости от уровня необходимой помощи.
+    """
+
+    strategies: dict[int, TeachingStrategy] = {
+        1: "socratic_question",
+        2: "counterexample",
+        3: "theory_reminder",
+        4: "analogous_example",
+        5: "guided_step"
+    }
+
+    return strategies[max(1, min(hint_level, 5))]

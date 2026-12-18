@@ -16,40 +16,31 @@ Route = Literal[
 
 CONFIDENCE_THRESHOLD = 0.7 # порог уверенности
 
-def route_intent(state: AgentState) -> Route:
-
+def route_intent(state: AgentState) -> str:
     """
-    Функция определяет следующий узел графа на основании намерения
+    Функция определяет следующий узел агента
+    на основании намерения студента.
     """
 
     intent = state["intent"]
     confidence = state["intent_confidence"]
 
     if intent is None or confidence is None:
-        return  "request_clarification"
+        return "request_clarification"
 
-    if confidence < CONFIDENCE_THRESHOLD:
-        return  "request_clarification"
+    if confidence < 0.7:
+        return "request_clarification"
 
-    match intent:
+    routes = {
+        "solution_attempt": "analyze_solution",
+        "hint_request": "generate_hint",
+        "direct_answer": "socratic_question",
+        "theory": "explain_theory",
+        "clarification": "clarify_task",
+        "other": "handle_other"
+    }
 
-        case "theory":
-            return "explain_theory"
-
-        case "solution_attempt":
-            return "analyze_solution"
-        
-        case "hint_request":
-            return "generate_hint"
-
-        case "direct_answer":
-            return "socratic_question"
-
-        case "clarification":
-            return "clarify_task"
-
-        case "other":
-            return "handle_other"
-
-        case _:
-            return "request_clarification"
+    return routes.get(
+        intent,
+        "request_clarification"
+    )

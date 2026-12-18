@@ -1,5 +1,19 @@
 from agent.state import AgentState, create_initial_state
-from agent.nodes import classify_intent, analyze_solution, analyze_task, generate_feedback
+from agent.nodes import (
+    classify_intent,
+    analyze_solution,
+    analyze_task,
+    generate_feedback,
+    generate_hint,
+    socratic_question,
+    explain_theory,
+    clarify_task,
+    handle_other,
+    request_clarification,
+    generate_knowledge_check,
+    evaluate_understanding,
+    complete_task
+)
 from agent.router import route_intent
 from agent.progress import calculate_progress_update
 from agent.pedagogy import determine_pedagogy
@@ -85,8 +99,50 @@ def main():
     for recommendation in state["recommendations"]:
         print(f"- {recommendation}")
 
+
+    TEST_KNOWLEDGE_CHECK = True
+
+    if TEST_KNOWLEDGE_CHECK:
+
+        for criterion in state["evaluation_criteria"]:
+
+            criterion["status"] = "completed"
+
+        state.update(
+            calculate_progress_update(
+                state["evaluation_criteria"]
+            )
+        )
+
+        state["current_solution"] = """
+            def find_max(arr):
+                if not arr:
+                    return None
+
+                maximum = arr[0]
+
+                for element in arr[1:]:
+                    if element > maximum:
+                        maximum = element
+
+                return maximum
+        """
+
+        state["attempts"] = 1
+
+        state.update(
+            generate_knowledge_check(state)
+        )
+
+        print("\nНаставник:")
+        print(state["agent_response"])
+
+        state["messages"].append({
+            "role": "assistant",
+            "content": state["agent_response"]
+        })
+
     # Основной цикл взаимодействия
-       # Основной цикл взаимодействия
     while True:
 
         user_input = input("\nСтудент: ").strip()
@@ -103,11 +159,15 @@ def main():
 
         try:
 
-            # Классификация намерения
-            state.update(classify_intent(state))
+            # Определение режима взаимодействия
+            if state["knowledge_check_active"]:
 
-            # Определение следующего узла
-            next_node = route_intent(state)
+                next_node = "evaluate_understanding"
+            else:
+
+                state.update(classify_intent(state))
+
+                next_node = route_intent(state)
 
             print(f"\nНамерение: {state['intent']}")
             print(f"Следующий узел: {next_node}")
@@ -165,11 +225,98 @@ def main():
                 )
 
                 # Формирование ответа наставника
-                state.update(generate_feedback(state))
+                if state["solution_status"] == "correct":
+
+                    state.update(
+                        generate_knowledge_check(state)
+                    )
+
+                else:
+
+                    state.update(
+                        generate_feedback(state)
+                    )
+
 
                 print(
                     "Предоставлено подсказок:",
                     len(state["hint_history"])
+                )
+            elif next_node == "generate_hint":
+
+                state.update(generate_hint(state))
+
+                print("\nПедагогические показатели:")
+                print("Уровень помощи:", state["hint_level"])
+                print("Стратегия:", state["teaching_strategy"])
+                print(
+                    "Предоставлено подсказок:",
+                    len(state["hint_history"])
+                )
+
+            elif next_node == "socratic_question":
+
+                state.update(socratic_question(state))
+
+                print("\nОбнаружен запрос готового решения")
+
+                print("Стратегия:", state["teaching_strategy"])
+                print("Уровень помощи:", state["hint_level"])
+
+            elif next_node == "explain_theory":
+
+                state.update(explain_theory(state))
+
+            elif next_node == "clarify_task":
+
+                state.update(clarify_task(state))
+
+            elif next_node == "handle_other":
+
+                state.update(handle_other(state))
+
+            elif next_node == "request_clarification":
+
+                state.update(request_clarification(state))
+
+            elif next_node == "evaluate_understanding":
+
+                state.update(
+                    evaluate_understanding(state)
+                )
+
+                print("\nРезультаты проверки понимания:")
+
+                print(
+                    "Статус:",
+                    state["understanding_status"]
+                )
+
+                print(
+                    "Уверенность:",
+                    state["understanding_confidence"]
+                )
+
+                print(
+                    "Количество попыток:",
+                    state["knowledge_check_attempts"]
+                )
+
+                print(
+                    "Понимание подтверждено:",
+                    state["understanding_confirmed"]
+                )
+
+                if state["understanding_confirmed"]:
+
+                    state.update(
+                        complete_task(state)
+                    )
+
+            else:
+
+                raise ValueError(
+                    f"Неизвестный узел агента: {next_node}"
                 )
 
         except ValueError as error:
@@ -201,7 +348,8 @@ def main():
             f"\nКоличество сообщений в истории: "
             f"{len(state['messages'])}"
         )
-
+        if state["task_completed"]:
+            break
 
 
 if __name__ == "__main__":

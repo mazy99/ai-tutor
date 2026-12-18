@@ -47,6 +47,14 @@ TeachingStrategy = Literal[
     "knowledge_check"
 ]
 
+# Уровени понимания студента
+UnderstandingStatus = Literal[
+    "confirmed",
+    "partial",
+    "not_confirmed",
+    "insufficient_data"
+]
+
 class Criterion(TypedDict):
     """
     Структура отдельного критерия выполнения
@@ -122,6 +130,24 @@ class AgentState(TypedDict):
     consecutive_errors: int
     consecutive_no_progress: int
 
+    # Проверка понимания студента
+
+    knowledge_check_question: str | None
+    knowledge_check_expected_answer: str | None
+
+    knowledge_check_attempts: int
+    knowledge_check_active: bool
+
+    understanding_status: UnderstandingStatus | None
+    understanding_confidence: float | None
+    understanding_feedback: str | None
+
+    understanding_confirmed: bool
+
+    # Завершение задания
+
+    task_completed: bool
+
 
 def create_initial_state(
     student_id: str,
@@ -190,4 +216,23 @@ def create_initial_state(
 
         "consecutive_errors": 0,
         "consecutive_no_progress": 0,
+
+
+        # Проверка понимания
+
+        "knowledge_check_question": None,
+        "knowledge_check_expected_answer": None,
+
+        "knowledge_check_attempts": 0,
+        "knowledge_check_active": False,
+
+        "understanding_status": None,
+        "understanding_confidence": None,
+        "understanding_feedback": None,
+
+        "understanding_confirmed": False,
+
+        # Завершение задания
+
+        "task_completed": False,
     }
